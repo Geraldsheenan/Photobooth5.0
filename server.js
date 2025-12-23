@@ -56,11 +56,13 @@ app.get("/events", (req, res) => {
 
 // ===================== DOKU helpers =====================
 function dokuBaseUrl() {
-  return process.env.DOKU_ENV === "production" ? "https://api.doku.com" : "https://api-sandbox.doku.com";
+  return process.env.DOKU_ENV === "production"
+    ? "https://api.doku.com"
+    : "https://api-sandbox.doku.com";
 }
 
 function isoTimestampNoMs() {
-  // 2020-08-11T08:45:42Z style (UTC, no milliseconds)
+  // ISO8601 UTC 'Z', no milliseconds
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
@@ -73,24 +75,30 @@ function hmacSha256Base64(secret, message) {
 }
 
 /**
- * Signature component (Non-SNAP):
+ * Signature component (Checkout / non-SNAP):
  * Client-Id, Request-Id, Request-Timestamp, Request-Target, Digest(base64 sha256 body)
- * Then Signature header: HMACSHA256=<base64 hmac>
- * Sample code by DOKU shows digest is base64(sha256(body)) and used inside component string. :contentReference[oaicite:2]{index=2}
  */
 function generateSignature({ clientId, requestId, requestTimestamp, requestTarget, digest, secretKey }) {
-  let component =
+  const component =
     `Client-Id:${clientId}\n` +
     `Request-Id:${requestId}\n` +
     `Request-Timestamp:${requestTimestamp}\n` +
-    `Request-Target:${requestTarget}`;
+    `Request-Target:${requestTarget}\n` +
+    `Digest:${digest}`;
 
-  if (digest) {
-    component += `\nDigest:${digest}`;
+  return `HMACSHA256=${hmacSha256Base64(secretKey, component)}`;
+}
+
+function ensurePathUrl(baseOrFull, path) {
+  if (!baseOrFull) return "";
+  try {
+    const u = new URL(baseOrFull);
+    // kalau user hanya isi domain ngrok (tanpa path), append path
+    if (u.pathname === "/" || u.pathname === "") u.pathname = path;
+    return u.toString().replace(/\/$/, "");
+  } catch {
+    return baseOrFull;
   }
-
-  const sig = hmacSha256Base64(secretKey, component);
-  return `HMACSHA256=${sig}`;
 }
 
 // ===================== Create payment (Checkout) =====================
@@ -111,18 +119,32 @@ app.post("/api/doku/create-payment", async (req, res) => {
     const invoiceNumber = `INV${Date.now()}`;
     pushStatus(invoiceNumber, "CREATED");
 
-    // Payload minimal sesuai contoh DOKU Checkout (basic request). :contentReference[oaicite:3]{index=3}
+    // kalau env hanya domain, otomatis jadi /result dan /notifications/doku
+    const callbackUrl = ensurePathUrl(process.env.DOKU_CALLBACK_URL || "http://localhost:3000/result", "/result");
+    const notifyUrl = ensurePathUrl(
+      process.env.DOKU_NOTIFY_URL || "http://localhost:3000/notifications/doku",
+      "/notifications/doku"
+    );
+
+    // ✅ FINAL PAYLOAD: QRIS ONLY
     const payload = {
       order: {
         amount,
         invoice_number: invoiceNumber,
+        currency: "IDR",
+        auto_redirect: false,
+        callback_url: callbackUrl,
       },
       payment: {
         payment_due_date: 60,
+        payment_method_types: ["QRIS"], // ✅ hanya QRIS
+      },
+      additional_info: {
+        doku_wallet_notify_url: notifyUrl,
       },
     };
 
-    const requestTarget = "/checkout/v1/payment"; // harus PATH, bukan full URL :contentReference[oaicite:4]{index=4}
+    const requestTarget = "/checkout/v1/payment";
     const url = `${dokuBaseUrl()}${requestTarget}`;
 
     const bodyString = JSON.stringify(payload);
@@ -140,7 +162,6 @@ app.post("/api/doku/create-payment", async (req, res) => {
       secretKey,
     });
 
-    // Header contoh backend integration untuk obtain payment.url hanya kirim 4 header ini. :contentReference[oaicite:5]{index=5}
     const resp = await fetch(url, {
       method: "POST",
       headers: {
@@ -168,12 +189,8 @@ app.post("/api/doku/create-payment", async (req, res) => {
         message: "DOKU API error",
         status: resp.status,
         doku: data,
-        debug: {
-          requestTarget,
-          requestTimestamp,
-          // jangan log secretKey
-          clientId,
-        },
+        sent: payload,
+        debug: { requestTarget, requestTimestamp, clientId },
       });
     }
 
@@ -207,8 +224,6 @@ app.post("/notifications/doku", (req, res) => {
     "NOTIFIED";
 
   if (invoice) pushStatus(String(invoice), String(status).toUpperCase(), body);
-
-  // Important: respond 200 OK
   res.json({ ok: true });
 });
 
