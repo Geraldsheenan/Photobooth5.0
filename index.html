@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Photobooth Payment</title>
+
+  <!-- DOKU Checkout JS (Sandbox) -->
+  <script src="https://sandbox.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js"></script>
+
+  <style>
+    body { font-family: Arial, sans-serif; padding: 24px; }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    .box { border:1px solid #ddd; padding:14px; border-radius:10px; }
+    button { padding: 14px; font-size: 16px; cursor: pointer; }
+    .row { display:flex; gap:10px; margin-top:10px; }
+    .row button { flex: 1; }
+    #btnPay { width: 100%; margin-top: 10px; }
+    #status { margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h2>Photobooth Payment</h2>
+
+    <div class="box">
+      <div>Total: <b id="totalText">IDR 20.000</b></div>
+
+      <div class="row">
+        <button id="btn1">1x Print (20.000)</button>
+        <button id="btn2">2x Print (40.000)</button>
+      </div>
+
+      <button id="btnPay">Bayar Sekarang</button>
+
+      <div id="status"></div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
